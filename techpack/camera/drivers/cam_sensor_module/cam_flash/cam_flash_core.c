@@ -697,6 +697,27 @@ static int32_t cam_flash_slaveInfo_pkt_parser(struct cam_flash_ctrl *fctrl,
 	return rc;
 }
 
+/*
+ * Replace the torch current the HAL asks for with the level userspace set
+ * through the torch_strength attribute for this flash session.
+ */
+void cam_flash_apply_torch_strength(struct cam_flash_ctrl *fctrl,
+	struct i2c_settings_list *i2c_list)
+{
+	struct cam_sensor_i2c_reg_setting *settings = &i2c_list->i2c_settings;
+	uint32_t i;
+
+	if ((fctrl->torch_strength_override <= 0) || !settings->reg_setting)
+		return;
+
+	for (i = 0; i < settings->size; i++) {
+		if (settings->reg_setting[i].reg_addr ==
+			CAM_FLASH_TORCH_CURRENT_REG)
+			settings->reg_setting[i].reg_data =
+				fctrl->torch_strength_override;
+	}
+}
+
 int cam_flash_i2c_apply_setting(struct cam_flash_ctrl *fctrl,
 	uint64_t req_id)
 {
@@ -750,6 +771,7 @@ int cam_flash_i2c_apply_setting(struct cam_flash_ctrl *fctrl,
 			list_for_each_entry(i2c_list,
 				&(fctrl->i2c_data.config_settings.list_head),
 				list) {
+				cam_flash_apply_torch_strength(fctrl, i2c_list);
 				rc = cam_sensor_util_i2c_apply_setting
 					(&(fctrl->io_master_info), i2c_list);
 				if (rc) {
@@ -767,6 +789,7 @@ int cam_flash_i2c_apply_setting(struct cam_flash_ctrl *fctrl,
 			(i2c_set->request_id == req_id)) {
 			list_for_each_entry(i2c_list,
 				&(i2c_set->list_head), list) {
+				cam_flash_apply_torch_strength(fctrl, i2c_list);
 				rc = cam_sensor_util_i2c_apply_setting(
 					&(fctrl->io_master_info), i2c_list);
 				if (rc) {
@@ -2052,6 +2075,7 @@ void cam_flash_shutdown(struct cam_flash_ctrl *fctrl)
 	if (rc)
 		CAM_ERR(CAM_FLASH, "Release failed rc: %d", rc);
 
+	fctrl->torch_strength_override = -1;
 	fctrl->flash_state = CAM_FLASH_STATE_INIT;
 }
 

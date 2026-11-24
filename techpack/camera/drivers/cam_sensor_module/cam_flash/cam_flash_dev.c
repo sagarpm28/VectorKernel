@@ -133,6 +133,7 @@ static int32_t cam_flash_driver_cmd(struct cam_flash_ctrl *fctrl,
 		}
 
 		fctrl->streamoff_count = 0;
+		fctrl->torch_strength_override = -1;
 		fctrl->flash_state = CAM_FLASH_STATE_INIT;
 		break;
 	}
@@ -189,6 +190,7 @@ static int32_t cam_flash_driver_cmd(struct cam_flash_ctrl *fctrl,
 		fctrl->func_tbl.flush_req(fctrl, FLUSH_ALL, 0);
 		fctrl->last_flush_req = 0;
 		cam_flash_off(fctrl);
+		fctrl->torch_strength_override = -1;
 		fctrl->flash_state = CAM_FLASH_STATE_ACQUIRE;
 		break;
 	}
@@ -414,6 +416,71 @@ static int cam_flash_init_subdev(struct cam_flash_ctrl *fctrl)
 	return rc;
 }
 
+
+/*
+ * torch_strength: torch LED current (register 0x04) for the running flash
+ * session, 1..CAM_FLASH_TORCH_STRENGTH_MAX. Writing 0 drops the override.
+ *
+ * The value is only accepted while the camera HAL has powered and configured
+ * this device. The handler never touches power, CCI client parameters or
+ * flash_state; those belong to the HAL. The override is dropped again when
+ * the HAL stops or releases the device, so it never leaks into a later
+ * session.
+ */
+static ssize_t torch_strength_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct cam_flash_ctrl *fctrl = dev_get_drvdata(dev);
+	struct cam_sensor_i2c_reg_setting write_cfg;
+	struct cam_sensor_i2c_reg_array reg;
+	int val, rc = 0;
+
+	if (!fctrl)
+		return -ENODEV;
+
+	if (kstrtoint(buf, 0, &val) < 0)
+		return -EINVAL;
+	if (val < 0 || val > CAM_FLASH_TORCH_STRENGTH_MAX)
+		return -EINVAL;
+
+	mutex_lock(&fctrl->flash_mutex);
+
+	if (val == 0) {
+		fctrl->torch_strength_override = -1;
+		goto unlock;
+	}
+
+	if (!fctrl->is_regulator_enabled ||
+		((fctrl->flash_state != CAM_FLASH_STATE_CONFIG) &&
+		(fctrl->flash_state != CAM_FLASH_STATE_START))) {
+		rc = -ENODEV;
+		goto unlock;
+	}
+
+	fctrl->torch_strength_override = val;
+
+	memset(&reg, 0, sizeof(reg));
+	reg.reg_addr = CAM_FLASH_TORCH_CURRENT_REG;
+	reg.reg_data = val;
+
+	memset(&write_cfg, 0, sizeof(write_cfg));
+	write_cfg.reg_setting = &reg;
+	write_cfg.size = 1;
+	write_cfg.addr_type = CAMERA_SENSOR_I2C_TYPE_BYTE;
+	write_cfg.data_type = CAMERA_SENSOR_I2C_TYPE_BYTE;
+
+	rc = camera_io_dev_write(&(fctrl->io_master_info), &write_cfg);
+	if (rc < 0)
+		CAM_ERR(CAM_FLASH, "torch strength %d write failed: %d",
+			val, rc);
+
+unlock:
+	mutex_unlock(&fctrl->flash_mutex);
+	return rc < 0 ? rc : count;
+}
+
+static DEVICE_ATTR_WO(torch_strength);
+
 static int cam_flash_component_bind(struct device *dev,
 	struct device *master_dev, void *data)
 {
@@ -538,6 +605,13 @@ static int cam_flash_component_bind(struct device *dev,
 	mutex_init(&(fctrl->flash_mutex));
 
 	fctrl->flash_state = CAM_FLASH_STATE_INIT;
+	fctrl->torch_strength_override = -1;
+
+	/* Create sysfs node for torch strength control */
+	rc = device_create_file(&pdev->dev, &dev_attr_torch_strength);
+	if (rc)
+		CAM_ERR(CAM_FLASH, "Failed to create sysfs torch_strength: %d", rc);
+
 	CAM_DBG(CAM_FLASH, "Component bound successfully");
 	return rc;
 
@@ -570,6 +644,9 @@ static void cam_flash_component_unbind(struct device *dev,
 	mutex_lock(&fctrl->flash_mutex);
 	cam_flash_shutdown(fctrl);
 	mutex_unlock(&fctrl->flash_mutex);
+
+	device_remove_file(&fctrl->pdev->dev, &dev_attr_torch_strength);
+
 	cam_unregister_subdev(&(fctrl->v4l2_dev_str));
 	cam_flash_put_source_node_data(fctrl);
 	platform_set_drvdata(pdev, NULL);
@@ -709,6 +786,7 @@ static int32_t cam_flash_i2c_driver_probe(struct i2c_client *client,
 
 	mutex_init(&(fctrl->flash_mutex));
 	fctrl->flash_state = CAM_FLASH_STATE_INIT;
+	fctrl->torch_strength_override = -1;
 
 	return rc;
 
