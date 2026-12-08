@@ -1803,6 +1803,7 @@ static int __init thermal_init(void)
 		pr_warn("Thermal: Can not register suspend notifier, return %d\n",
 			result);
 	thermal_debug_init();
+	mi_thermal_message_init(&thermal_class);
 
 	return 0;
 
