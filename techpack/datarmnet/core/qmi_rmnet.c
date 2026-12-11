@@ -57,10 +57,8 @@ unsigned int rmnet_wq_frequency __read_mostly = 1000;
 #define PS_INTERVAL_KT (ms_to_ktime(PS_INTERVAL_MS))
 #define WATCHDOG_EXPIRE_JF (msecs_to_jiffies(50))
 
-#ifdef CONFIG_QTI_QMI_DFC
 static unsigned int qmi_rmnet_scale_factor = 5;
 static LIST_HEAD(qos_cleanup_list);
-#endif
 
 static int
 qmi_rmnet_del_flow(struct net_device *dev, struct tcmsg *tcm,
@@ -989,6 +987,7 @@ int qmi_rmnet_get_queue(struct net_device *dev, struct sk_buff *skb)
 	return txq;
 }
 EXPORT_SYMBOL(qmi_rmnet_get_queue);
+#endif
 
 inline unsigned int qmi_rmnet_grant_per(unsigned int grant)
 {
@@ -996,6 +995,7 @@ inline unsigned int qmi_rmnet_grant_per(unsigned int grant)
 }
 EXPORT_SYMBOL(qmi_rmnet_grant_per);
 
+#ifdef CONFIG_QTI_QMI_DFC
 void *qmi_rmnet_qos_init(struct net_device *real_dev,
 			 struct net_device *vnd_dev, u8 mux_id)
 {
