@@ -60,6 +60,8 @@ unsigned int rmnet_wq_frequency __read_mostly = 1000;
 static unsigned int qmi_rmnet_scale_factor = 5;
 static LIST_HEAD(qos_cleanup_list);
 
+unsigned int qmi_rmnet_grant_per(unsigned int grant);
+
 static int
 qmi_rmnet_del_flow(struct net_device *dev, struct tcmsg *tcm,
 		   struct qmi_info *qmi);
