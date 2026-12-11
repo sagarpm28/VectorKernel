@@ -18,7 +18,7 @@
 #include <linux/netdevice.h>
 #include <linux/skbuff.h>
 #define CONFIG_QTI_QMI_RMNET 1
-#define CONFIG_QTI_QMI_DFC  1
+/* DFC is disabled on veux: exhausted grants can leave TX queues stopped. */
 #define CONFIG_QTI_QMI_POWER_COLLAPSE 1
 
 struct qmi_rmnet_ps_ind {

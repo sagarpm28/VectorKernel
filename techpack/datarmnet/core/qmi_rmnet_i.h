@@ -32,7 +32,7 @@
 #define DFC_MODE_SA 4
 
 #define CONFIG_QTI_QMI_RMNET 1
-#define CONFIG_QTI_QMI_DFC  1
+/* DFC is disabled on veux: exhausted grants can leave TX queues stopped. */
 #define CONFIG_QTI_QMI_POWER_COLLAPSE 1
 
 extern int dfc_mode;
