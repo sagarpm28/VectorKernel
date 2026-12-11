@@ -112,10 +112,24 @@ static int rmnet_vnd_get_iflink(const struct net_device *dev)
 	return priv->real_dev->ifindex;
 }
 
+#define RMNET_FC_RECOVERY_MS 50
+
+static void rmnet_vnd_fc_recover(struct timer_list *t)
+{
+	struct rmnet_priv *priv = container_of(t, struct rmnet_priv, fc_timer);
+
+	netif_wake_queue(priv->fc_dev);
+	pr_info_ratelimited("rmnet: %s TX queue recovery after MAP flow disable\n",
+			    priv->fc_dev->name);
+}
+
 static int rmnet_vnd_init(struct net_device *dev)
 {
 	struct rmnet_priv *priv = netdev_priv(dev);
 	int err;
+
+	priv->fc_dev = dev;
+	timer_setup(&priv->fc_timer, rmnet_vnd_fc_recover, 0);
 
 	priv->pcpu_stats = alloc_percpu(struct rmnet_pcpu_stats);
 	if (!priv->pcpu_stats)
@@ -135,6 +149,7 @@ static void rmnet_vnd_uninit(struct net_device *dev)
 	struct rmnet_priv *priv = netdev_priv(dev);
 	void *qos;
 
+	del_timer_sync(&priv->fc_timer);
 	gro_cells_destroy(&priv->gro_cells);
 	free_percpu(priv->pcpu_stats);
 
@@ -442,16 +457,24 @@ u8 rmnet_vnd_get_mux(struct net_device *rmnet_dev)
 
 int rmnet_vnd_do_flow_control(struct net_device *rmnet_dev, int enable)
 {
+	struct rmnet_priv *priv = netdev_priv(rmnet_dev);
+
 	netdev_dbg(rmnet_dev, "Setting VND TX queue state to %d\n", enable);
 	/* Although we expect similar number of enable/disable
 	 * commands, optimize for the disable. That is more
 	 * latency sensitive than enable
 	 */
-	if (unlikely(enable))
+	if (unlikely(enable)) {
+		del_timer(&priv->fc_timer);
 		netif_wake_queue(rmnet_dev);
-	else
+	} else {
 		netif_stop_queue(rmnet_dev);
+		mod_timer(&priv->fc_timer,
+			  jiffies + msecs_to_jiffies(RMNET_FC_RECOVERY_MS));
+	}
 
+	pr_info_ratelimited("rmnet: %s MAP flow state %d\n",
+			    rmnet_dev->name, enable);
 	return 0;
 }
 

@@ -14,6 +14,7 @@
  */
 
 #include <linux/skbuff.h>
+#include <linux/timer.h>
 #include <net/gro_cells.h>
 
 #ifndef _RMNET_CONFIG_H_
@@ -184,6 +185,8 @@ struct rmnet_priv {
 	struct gro_cells gro_cells;
 	struct rmnet_priv_stats stats;
 	void __rcu *qos_info;
+	struct net_device *fc_dev;
+	struct timer_list fc_timer;
 };
 
 enum rmnet_dl_marker_prio {
